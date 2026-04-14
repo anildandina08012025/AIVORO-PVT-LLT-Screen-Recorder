@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Screen Recorder Pro</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="bg-noise"></div>
+    <main class="app">
+      <section class="left-panel glass">
+        <h1>Screen Recorder Pro</h1>
+        <p class="subtitle">Capture screen, window, mic, and system audio from one place.</p>
+
+        <div class="status-row">
+          <div class="pulse" id="statusPulse"></div>
+          <span id="statusText">Ready</span>
+          <span id="timer">00:00:00</span>
+        </div>
+
+        <div class="control-group">
+          <label for="preset">Quality Preset</label>
+          <select id="preset">
+            <option value="low">Low (480p / 24fps / 2 Mbps)</option>
+            <option value="balanced" selected>Balanced (720p / 30fps / 5 Mbps)</option>
+            <option value="high">High (1080p / 60fps / 10 Mbps)</option>
+            <option value="ultra">Ultra (1440p / 60fps / 16 Mbps)</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+
+        <div class="control-grid" id="customControls">
+          <div class="control-group">
+            <label for="width">Width</label>
+            <input type="number" id="width" min="320" value="1280" />
+          </div>
+          <div class="control-group">
+            <label for="height">Height</label>
+            <input type="number" id="height" min="240" value="720" />
+          </div>
+          <div class="control-group">
+            <label for="fps">FPS</label>
+            <input type="number" id="fps" min="10" max="120" value="30" />
+          </div>
+          <div class="control-group">
+            <label for="bitrate">Video Bitrate (Mbps)</label>
+            <input type="number" id="bitrate" min="1" max="40" step="0.5" value="5" />
+          </div>
+        </div>
+
+        <div class="toggles">
+          <label class="toggle">
+            <input type="checkbox" id="captureSystemAudio" checked />
+            <span>Capture System Audio</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="captureMic" checked />
+            <span>Capture Microphone</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="countdownEnabled" checked />
+            <span>3-second Countdown</span>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="refreshSources" class="btn secondary">Refresh Sources</button>
+          <button id="startBtn" class="btn primary">Start Recording</button>
+          <button id="pauseBtn" class="btn muted" disabled>Pause</button>
+          <button id="stopBtn" class="btn danger" disabled>Stop & Save</button>
+        </div>
+        <p class="shortcut-help">
+          Shortcut: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> Stop & Save
+        </p>
+      </section>
+
+      <section class="right-panel glass">
+        <div class="preview-wrap">
+          <video id="preview" autoplay muted playsinline></video>
+          <div class="overlay" id="overlayText">Pick a source to preview</div>
+        </div>
+        <h2>Capture Sources</h2>
+        <div id="sources" class="sources-grid"></div>
+      </section>
+    </main>
+
+    <template id="sourceCardTpl">
+      <button class="source-card">
+        <img class="thumb" alt="Source thumbnail" />
+        <div class="source-meta">
+          <strong class="source-name"></strong>
+          <small class="source-id"></small>
+        </div>
+      </button>
+    </template>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>

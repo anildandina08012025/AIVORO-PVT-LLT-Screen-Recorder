@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Screen Recorder Web Launcher</title>
+  <style>
+    :root {
+      --bg1: #08111f;
+      --bg2: #17355a;
+      --panel: rgba(8, 16, 30, 0.78);
+      --text: #e7eff9;
+      --muted: #9fb2ca;
+      --ok: #36d0a7;
+      --warn: #ff7063;
+      --line: rgba(255,255,255,0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 10% 10%, #2a5682 0%, transparent 35%),
+        radial-gradient(circle at 90% 20%, #23386b 0%, transparent 35%),
+        linear-gradient(135deg, var(--bg1), var(--bg2));
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+    .card {
+      width: min(900px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 18px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 20px 40px rgba(0,0,0,.3);
+    }
+    h1 { margin: 0 0 8px; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .status {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #8a9bb2; }
+    .dot.rec { background: var(--warn); }
+    #timer { margin-left: auto; font-variant-numeric: tabular-nums; }
+    .opts { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 8px; margin-bottom: 12px; }
+    label { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: rgba(0,0,0,.16); }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #041610;
+    }
+    #startBtn { background: linear-gradient(120deg, #2bbf8c, var(--ok)); }
+    #pauseBtn { background: #9fb2ca; color: #0a1220; }
+    #stopBtn { background: linear-gradient(120deg, #b2443a, var(--warn)); color: #fff; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    video {
+      width: 100%;
+      margin-top: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #05080f;
+      aspect-ratio: 16/9;
+    }
+    small { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Screen Recorder Web</h1>
+    <p>Use this page directly in browser. No terminal command needed.</p>
+
+    <div class="status">
+      <div id="dot" class="dot"></div>
+      <span id="status">Ready</span>
+      <span id="timer">00:00:00</span>
+    </div>
+
+    <div class="opts">
+      <label><input id="mic" type="checkbox" checked /> Capture Microphone</label>
+      <label><input id="sys" type="checkbox" checked /> Request System Audio</label>
+      <label><input id="countdown" type="checkbox" checked /> 3-second Countdown</label>
+    </div>
+
+    <div class="row">
+      <button id="startBtn">Start Recording</button>
+      <button id="pauseBtn" disabled>Pause</button>
+      <button id="stopBtn" disabled>Stop & Download</button>
+      <small>Output: WebM (browser native)</small>
+    </div>
+
+    <video id="preview" autoplay muted playsinline></video>
+  </main>
+
+  <script>
+    let screenStream = null;
+    let micStream = null;
+    let outputStream = null;
+    let recorder = null;
+    let chunks = [];
+    let timer = 0;
+    let timerId = null;
+
+    const ui = {
+      status: document.getElementById('status'),
+      dot: document.getElementById('dot'),
+      timer: document.getElementById('timer'),
+      preview: document.getElementById('preview'),
+      mic: document.getElementById('mic'),
+      sys: document.getElementById('sys'),
+      countdown: document.getElementById('countdown'),
+      startBtn: document.getElementById('startBtn'),
+      pauseBtn: document.getElementById('pauseBtn'),
+      stopBtn: document.getElementById('stopBtn')
+    };
+
+    function setStatus(text, recording = false) {
+      ui.status.textContent = text;
+      ui.dot.classList.toggle('rec', recording);
+    }
+
+    function fmt(s) {
+      const h = String(Math.floor(s / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return `${h}:${m}:${ss}`;
+    }
+
+    function stopTracks(stream) {
+      if (!stream) return;
+      stream.getTracks().forEach(t => t.stop());
+    }
+
+    async function waitCountdown() {
+      if (!ui.countdown.checked) return;
+      for (let i = 3; i > 0; i--) {
+        setStatus(`Starting in ${i}...`);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+
+    async function start() {
+      try {
+        ui.startBtn.disabled = true;
+        await waitCountdown();
+
+        screenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: ui.sys.checked
+        });
+
+        const tracks = [...screenStream.getVideoTracks()];
+        const audioCtx = new AudioContext();
+        const dest = audioCtx.createMediaStreamDestination();
+        let hasAudio = false;
+
+        const sysTrack = screenStream.getAudioTracks()[0];
+        if (sysTrack) {
+          const sysSrc = audioCtx.createMediaStreamSource(new MediaStream([sysTrack]));
+          sysSrc.connect(dest);
+          hasAudio = true;
+        }
+
+        if (ui.mic.checked) {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          const micSrc = audioCtx.createMediaStreamSource(micStream);
+          micSrc.connect(dest);
+          hasAudio = true;
+        }
+
+        if (hasAudio) tracks.push(dest.stream.getAudioTracks()[0]);
+
+        outputStream = new MediaStream(tracks);
+        ui.preview.srcObject = outputStream;
+
+        let mime = 'video/webm;codecs=vp9,opus';
+        if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8,opus';
+        if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+
+        recorder = new MediaRecorder(outputStream, { mimeType: mime, videoBitsPerSecond: 5_000_000 });
+        chunks = [];
+        recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+
+        recorder.onstart = () => {
+          setStatus('Recording', true);
+          ui.pauseBtn.disabled = false;
+          ui.stopBtn.disabled = false;
+          timer = 0;
+          ui.timer.textContent = fmt(0);
+          clearInterval(timerId);
+          timerId = setInterval(() => {
+            timer += 1;
+            ui.timer.textContent = fmt(timer);
+          }, 1000);
+        };
+
+        recorder.onpause = () => {
+          setStatus('Paused');
+          ui.pauseBtn.textContent = 'Resume';
+        };
+
+        recorder.onresume = () => {
+          setStatus('Recording', true);
+          ui.pauseBtn.textContent = 'Pause';
+        };
+
+        recorder.onstop = () => {
+          clearInterval(timerId);
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          const t = new Date();
+          const name = `screen_recording_${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}_${String(t.getHours()).padStart(2,'0')}-${String(t.getMinutes()).padStart(2,'0')}-${String(t.getSeconds()).padStart(2,'0')}.webm`;
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+
+          stopTracks(screenStream);
+          stopTracks(micStream);
+          stopTracks(outputStream);
+          screenStream = micStream = outputStream = recorder = null;
+
+          ui.startBtn.disabled = false;
+          ui.pauseBtn.disabled = true;
+          ui.stopBtn.disabled = true;
+          ui.pauseBtn.textContent = 'Pause';
+          setStatus('Saved WebM');
+        };
+
+        recorder.start(250);
+      } catch (e) {
+        setStatus(`Error: ${e.message}`);
+        ui.startBtn.disabled = false;
+      }
+    }
+
+    function pauseResume() {
+      if (!recorder) return;
+      if (recorder.state === 'recording') recorder.pause();
+      else if (recorder.state === 'paused') recorder.resume();
+    }
+
+    function stop() {
+      if (recorder && recorder.state !== 'inactive') {
+        setStatus('Finalizing...');
+        recorder.stop();
+      }
+    }
+
+    ui.startBtn.addEventListener('click', start);
+    ui.pauseBtn.addEventListener('click', pauseResume);
+    ui.stopBtn.addEventListener('click', stop);
+  </script>
+</body>
+</html>
